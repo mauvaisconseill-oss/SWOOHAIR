@@ -16,7 +16,8 @@ const SUPPLEMENTS = {
   horsCreneaux:    { label: "Hors créneaux (avant 11h / après 18h)", montant: 10 },
   stylingCoupe:    { label: "Styling / Coupe carré",                  montant: 10 },
   depotVeille:     { label: "Dépôt de perruque la veille du rdv",     montant: 10 },
-  customJourMeme:  { label: "Customisation le jour même",             montant: 15 }
+  customJourMeme:  { label: "Customisation le jour même",             montant: 15 },
+  natteCollee:     { label: "Natte collée",                           montant: 10 }
 };
 
 /* ---------- Popups ---------- */
@@ -377,8 +378,7 @@ async function refreshHeureAvailability(horairesDuJour){
   const FERMETURE = toMin(horaires.fin);
 
   const { data: pris, error } = await supabaseClient
-    .from('reservations').select('heure_rdv,duree_minutes')
-    .eq('date_rdv', d).in('status', ['pending','confirmed']);
+    .rpc('get_reserved_slots', { p_date: d });
   if(error){
     console.error("Erreur lors de la vérification des créneaux :", error);
     const statusEl = getOrCreateDateStatusEl();
@@ -522,8 +522,7 @@ async function submitReservation(){
     statusEl.textContent = "Vérification du créneau…";
     statusEl.style.color = "";
     const { data: pris, error: availabilityError } = await supabaseClient
-      .from('reservations').select('heure_rdv,duree_minutes')
-      .eq('date_rdv', date).in('status', ['pending','confirmed']);
+      .rpc('get_reserved_slots', { p_date: date });
     if(availabilityError){
       console.error("Erreur lors de la vérification du créneau avant réservation :", availabilityError);
       statusEl.textContent = "Impossible de vérifier ce créneau pour le moment. Réessaie dans quelques instants.";
@@ -599,6 +598,12 @@ if(photoEtatFile){
 
   if(error){
     console.error(error);
+    if(error.code === '23P01'){
+      statusEl.textContent = "Ce créneau vient d'être pris par quelqu'un d'autre, merci d'en choisir un autre.";
+      statusEl.style.color = "#b23b3b";
+      await refreshHeureAvailability();
+      return;
+    }
     statusEl.textContent = "Une erreur est survenue, réessaie ou contacte-nous sur Instagram.";
     statusEl.style.color = "#b23b3b"; return;
   }

@@ -60,3 +60,49 @@ create policy "admin can update reservations"
 on reservations for update
 to authenticated
 using (true);
+
+-- Les demandes en attente et confirmées bloquent aussi les horaires qui se chevauchent.
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'reservations_no_overlapping_active_slots'
+      and conrelid = 'public.reservations'::regclass
+  ) then
+    alter table public.reservations
+      add constraint reservations_no_overlapping_active_slots
+      exclude using gist (
+        tsrange(
+          date_rdv + heure_rdv::time,
+          date_rdv + heure_rdv::time + (duree_minutes * interval '1 minute'),
+          '[)'
+        ) with &&
+      )
+      where (
+        status in ('pending', 'confirmed')
+        and date_rdv is not null
+        and heure_rdv is not null
+        and duree_minutes > 0
+      );
+  end if;
+end $$;
+
+-- Laisse le site public consulter uniquement les horaires occupés, sans données client.
+create or replace function public.get_reserved_slots(p_date date)
+returns table (heure_rdv text, duree_minutes integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select r.heure_rdv, r.duree_minutes
+  from public.reservations r
+  where r.date_rdv = p_date
+    and r.status in ('pending', 'confirmed')
+    and r.heure_rdv is not null
+    and r.duree_minutes > 0;
+$$;
+
+revoke all on function public.get_reserved_slots(date) from public;
+grant execute on function public.get_reserved_slots(date) to anon, authenticated;
